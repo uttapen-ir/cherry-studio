@@ -38,12 +38,14 @@ import {
   agentTaskRunTable,
   type InsertAgentTaskRunRow
 } from '@data/db/schemas/agentTaskRun'
-import { jobTable } from '@data/db/schemas/job'
+import { jobScheduleTable, jobTable } from '@data/db/schemas/job'
 import type { DbOrTx } from '@data/db/types'
 import { jobService } from '@data/services/JobService'
 import {
   ACTIVE_AGENT_TASK_RUN_STATUSES,
   AGENT_TASK_RUN_COALESCED_REASON,
+  AGENT_TASK_RUN_PROBLEM_STATUSES,
+  type AgentTaskRunFilter,
   type AgentTaskRunStatus,
   type AgentTaskRunTrigger,
   isActiveAgentTaskRunStatus
@@ -542,6 +544,37 @@ export class AgentTaskRunService {
     const page = rows.slice(0, options.limit).map(toRunRecord)
     const last = page[page.length - 1]
     return { runs: page, nextCursor: rows.length > options.limit && last ? `${last.scheduledAt}:${last.id}` : null }
+  }
+
+  /** Records of every task, newest planned time first, each with its task's name. */
+  listAll(options: { filter?: AgentTaskRunFilter; limit: number; offset?: number }): {
+    runs: Array<AgentTaskRunRecord & { taskName: string }>
+    total: number
+  } {
+    const db = application.get('DbService').getDb()
+    const where =
+      options.filter === 'reported'
+        ? ne(agentTaskRunTable.report, 'none')
+        : options.filter === 'problems'
+          ? inArray(agentTaskRunTable.status, [...AGENT_TASK_RUN_PROBLEM_STATUSES])
+          : undefined
+    const rows = db
+      .select({
+        run: agentTaskRunTable,
+        cancelRequested: jobTable.cancelRequested,
+        cancelRequestedAt: jobTable.cancelRequestedAt,
+        taskName: jobScheduleTable.name
+      })
+      .from(agentTaskRunTable)
+      .innerJoin(jobScheduleTable, eq(jobScheduleTable.id, agentTaskRunTable.taskId))
+      .leftJoin(jobTable, eq(jobTable.id, agentTaskRunTable.jobId))
+      .where(where)
+      .orderBy(desc(agentTaskRunTable.scheduledAt), desc(agentTaskRunTable.id))
+      .limit(options.limit)
+      .offset(options.offset ?? 0)
+      .all()
+    const total = db.select({ total: count() }).from(agentTaskRunTable).where(where).get()?.total ?? 0
+    return { runs: rows.map((row) => ({ ...toRunRecord(row), taskName: row.taskName })), total }
   }
 
   /** One of a task's records, or null when the task has no record with this id. */
