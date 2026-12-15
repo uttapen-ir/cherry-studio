@@ -32,7 +32,7 @@ import {
 } from '../MessageListProvider'
 import { defaultMessageRenderConfig, type MessageListItem } from '../types'
 import { getMessageListItemModel } from '../utils/messageListItem'
-import { formatScheduledRunReportLabel, getScheduledRunReport } from '../utils/scheduledRunReport'
+import { getScheduledRunReport, scheduledRunReportTaskName } from '../utils/scheduledRunReport'
 import MessageAttachments from './MessageAttachments'
 import MessageContent from './MessageContent'
 import MessageErrorBoundary from './MessageErrorBoundary'
@@ -432,11 +432,12 @@ const ScheduledRunReportMarker: FC<{
   const { t } = useTranslation()
   const { navigateToRoute } = useMessageListActions()
   const failed = delivery?.status === 'failed' || delivery?.outcome === 'failed'
-  const label = formatScheduledRunReportLabel(t, scheduledRun, delivery?.senderSnapshot?.sessionName)
+  const label = t('agent.session_delivery.scheduled_run.label')
+  const taskName = scheduledRunReportTaskName(scheduledRun, delivery?.senderSnapshot?.sessionName)
   const content = (
     <>
       <AlarmClock aria-hidden className="size-3.5 shrink-0" />
-      <span className="min-w-0 truncate">{label}</span>
+      <span className="shrink-0">{label}</span> <span className="ml-1 min-w-0 truncate">{taskName}</span>
     </>
   )
   return (
