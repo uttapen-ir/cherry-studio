@@ -437,7 +437,9 @@ const ScheduledRunReportMarker: FC<{
   const content = (
     <>
       <AlarmClock aria-hidden className="size-3.5 shrink-0" />
-      <span className="shrink-0">{label}</span> <span className="ml-1 min-w-0 truncate">{taskName}</span>
+      <span className="shrink-0">{label}</span>{' '}
+      {/* Clip sideways only: overflow:hidden also cut off the focus underline below the task name. */}
+      <span className="ml-1 min-w-0 overflow-x-clip text-ellipsis whitespace-nowrap">{taskName}</span>
     </>
   )
   return (
@@ -447,7 +449,7 @@ const ScheduledRunReportMarker: FC<{
           <Button
             variant="link"
             size="sm"
-            className="h-6 min-w-0 max-w-full gap-1.5 px-0 text-xs font-normal text-muted-foreground"
+            className="h-6 min-w-0 max-w-full gap-1.5 px-0 text-xs font-normal text-muted-foreground hover:no-underline"
             onClick={() =>
               void navigateToRoute({
                 path: '/app/scheduled-tasks',
