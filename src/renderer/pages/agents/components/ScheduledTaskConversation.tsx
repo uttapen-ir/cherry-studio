@@ -2,7 +2,7 @@ import { AlarmClock, LoaderCircle, Pause } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
-import { Button } from '@cherrystudio/ui'
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@cherrystudio/ui'
 import { useChatLayoutMode } from '@renderer/components/chat/layout/ChatLayoutModeContext'
 import NarrowLayout from '@renderer/components/chat/layout/NarrowLayout'
 import { usePreference } from '@renderer/data/hooks/usePreference'
@@ -18,10 +18,26 @@ const openTask = (taskId: string) => openRoute('/app/scheduled-tasks', { taskId 
 const ROW_STATUS_CLASS =
   'pointer-events-none flex shrink-0 items-center gap-0.5 text-[11px] leading-4 tabular-nums group-hover:hidden group-has-[[data-slot=hover-card-trigger][data-state=open]]:hidden group-has-[[data-resource-list-item-actions]:focus-within]:hidden group-has-[[data-resource-list-item-actions][data-active=true]]:hidden no-hover:flex!'
 
-/** The end of a bound conversation's row: its task's run in progress, pause, end, or next run. */
-export function TaskConversationStatus({ binding, unread }: { binding: TaskConversation; unread?: boolean }) {
+const isPaused = ({ task }: TaskConversation) => task.status === 'paused' || task.status === 'missed'
+
+/** The task a row speaks for: one running, else the next to run, else a paused one, else an ended one. */
+function rowBinding(bindings: readonly TaskConversation[]): TaskConversation {
+  const scheduled = bindings
+    .filter((binding) => !isPaused(binding) && binding.task.status !== 'completed' && binding.task.nextRun)
+    .sort((a, b) => new Date(a.task.nextRun!).getTime() - new Date(b.task.nextRun!).getTime())
+  return bindings.find((binding) => binding.run) ?? scheduled[0] ?? bindings.find(isPaused) ?? bindings[0]
+}
+
+/** The end of a bound conversation's row: its tasks' run in progress, next run, pause, or end. */
+export function TaskConversationStatus({
+  bindings,
+  unread
+}: {
+  bindings: readonly TaskConversation[]
+  unread?: boolean
+}) {
   const { t } = useTranslation()
-  const { task, run } = binding
+  const { task, run } = rowBinding(bindings)
   const text = run
     ? t('agent.tasks.runSummary.running')
     : task.status === 'paused' || task.status === 'missed'
@@ -59,16 +75,33 @@ export function TaskConversationStatus({ binding, unread }: { binding: TaskConve
   )
 }
 
-/** Opens the bound task of the conversation on the scheduled tasks page. */
+/** Opens a bound task of the conversation on the scheduled tasks page, picking one when several bind it. */
 export function TaskConversationButton({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation()
-  const binding = useTaskConversations().get(sessionId)
-  if (!binding) return null
-  return (
-    <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => openTask(binding.task.id)}>
+  const bindings = useTaskConversations().get(sessionId) ?? []
+  if (bindings.length === 0) return null
+  const button = (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="text-muted-foreground"
+      onClick={bindings.length === 1 ? () => openTask(bindings[0].task.id) : undefined}>
       <AlarmClock aria-hidden />
       {t('scheduledTasks.conversation.button')}
     </Button>
+  )
+  if (bindings.length === 1) return button
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-h-80 w-64 overflow-y-auto">
+        {bindings.map(({ task }) => (
+          <DropdownMenuItem key={task.id} onSelect={() => openTask(task.id)}>
+            <span className="truncate">{task.name}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -90,13 +123,17 @@ function ComposerNotice({ live, children }: { live?: boolean; children: ReactNod
   )
 }
 
-/** Above the composer of a bound conversation: its task's run in progress, or that the task is paused. */
+/** Above the composer of a bound conversation: its tasks' runs in progress, else the tasks that are paused. */
 export function TaskConversationNotice({ sessionId }: { sessionId: string }) {
+  const bindings = useTaskConversations().get(sessionId) ?? []
+  const running = bindings.filter((binding) => binding.run)
+  useMinuteTick(running.length > 0)
+  const shown = running.length > 0 ? running : bindings.filter(isPaused)
+  return shown.map((binding) => <TaskNotice key={binding.task.id} binding={binding} />)
+}
+
+function TaskNotice({ binding: { task, run } }: { binding: TaskConversation }) {
   const { t } = useTranslation()
-  const binding = useTaskConversations().get(sessionId)
-  useMinuteTick(!!binding?.run)
-  if (!binding) return null
-  const { task, run } = binding
   if (run) {
     const minutes = run.startedAt
       ? Math.max(1, Math.round((Date.now() - new Date(run.startedAt).getTime()) / 60_000))
@@ -118,7 +155,6 @@ export function TaskConversationNotice({ sessionId }: { sessionId: string }) {
       </ComposerNotice>
     )
   }
-  if (task.status !== 'paused' && task.status !== 'missed') return null
   return (
     <ComposerNotice>
       <Pause aria-hidden className="size-4 shrink-0 text-foreground-tertiary" />

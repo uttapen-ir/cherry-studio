@@ -106,6 +106,37 @@ describe('scheduled task conversation', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  // Catches a conversation several tasks bind opening only one of them.
+  it('lets the header pick among the tasks bound to the conversation', async () => {
+    const user = userEvent.setup()
+    serve([task('daily', 'active', 'conv'), task('weekly', 'active', 'conv')])
+    render(<TaskConversationButton sessionId="conv" />)
+
+    await user.click(screen.getByRole('button', { name: i18next.t('scheduledTasks.conversation.button') }))
+    expect(openRoute).not.toHaveBeenCalled()
+    // The shared UI mock renders menu items as buttons.
+    await user.click(screen.getByRole('button', { name: 'Task weekly' }))
+    expect(openRoute).toHaveBeenCalledWith('/app/scheduled-tasks', { taskId: 'weekly' })
+  })
+
+  // Catches one task's notice hiding another task's run, or a pause showing over a run in progress.
+  it('shows a notice per running task and keeps paused ones out while one runs', () => {
+    serve(
+      [task('daily', 'active', 'conv'), task('weekly', 'active', 'conv'), task('monthly', 'paused', 'conv')],
+      [
+        { taskId: 'daily', startedAt: minutesAgo(5) },
+        { taskId: 'weekly', startedAt: null }
+      ]
+    )
+    render(<TaskConversationNotice sessionId="conv" />)
+
+    expect(screen.getAllByRole('status').map((notice) => notice.textContent)).toEqual([
+      plain('scheduledTasks.conversation.notice.running', { name: 'Task daily', minutes: 5 }),
+      plain('scheduledTasks.conversation.notice.queued', { name: 'Task weekly' })
+    ])
+    expect(screen.queryByRole('button', { name: i18next.t('scheduledTasks.conversation.manage') })).toBeNull()
+  })
+
   it("opens the bound task from the conversation's header", async () => {
     serve([task('daily', 'active', 'conv')])
     render(<TaskConversationButton sessionId="conv" />)
@@ -123,7 +154,29 @@ describe('scheduled task conversation', () => {
       [{ task: task('daily', 'active', 'conv') }, formatRunWhen('2026-12-17T09:00:00Z', i18next.t)]
     ] as const
     for (const [binding, text] of cases) {
-      const { unmount } = render(<TaskConversationStatus binding={binding} />)
+      const { unmount } = render(<TaskConversationStatus bindings={[binding]} />)
+      expect(screen.getByTestId('scheduled-task-conversation-status')).toHaveTextContent(text)
+      unmount()
+    }
+  })
+
+  // Catches a row of several tasks showing a pause or a later run over the one that runs next.
+  it('ends the row of several tasks with a run in progress, then the soonest run, then a pause, then the end', () => {
+    const soon = { ...task('soon', 'active', 'conv'), nextRun: '2026-12-16T12:00:00Z' }
+    const cases = [
+      [[task('later', 'active', 'conv'), soon], formatRunWhen('2026-12-16T12:00:00Z', i18next.t)],
+      [
+        [task('paused', 'paused', 'conv'), task('later', 'active', 'conv')],
+        formatRunWhen('2026-12-17T09:00:00Z', i18next.t)
+      ],
+      [[task('ended', 'completed', 'conv'), task('paused', 'paused', 'conv')], i18next.t('agent.tasks.status.paused')],
+      [[soon, task('busy', 'paused', 'conv')], i18next.t('agent.tasks.runSummary.running'), 'busy']
+    ] as const
+    for (const [tasks, text, runningId] of cases) {
+      const bindings = tasks.map((item) =>
+        item.id === runningId ? { task: item, run: { taskId: item.id, startedAt: minutesAgo(1) } } : { task: item }
+      )
+      const { unmount } = render(<TaskConversationStatus bindings={bindings} />)
       expect(screen.getByTestId('scheduled-task-conversation-status')).toHaveTextContent(text)
       unmount()
     }
@@ -133,7 +186,7 @@ describe('scheduled task conversation', () => {
   it('keeps the unread dot beside a run in progress', () => {
     render(
       <TaskConversationStatus
-        binding={{ task: task('daily', 'active', 'conv'), run: { taskId: 'daily', startedAt: minutesAgo(1) } }}
+        bindings={[{ task: task('daily', 'active', 'conv'), run: { taskId: 'daily', startedAt: minutesAgo(1) } }]}
         unread
       />
     )

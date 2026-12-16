@@ -52,23 +52,28 @@ export type TaskConversation = {
   run?: AgentTaskRunAttention['running'][number]
 }
 
-/** The task bound to each conversation, keyed by conversation id. */
-export function useBoundTasks(): ReadonlyMap<string, ScheduledTaskEntity> {
+/** The tasks bound to each conversation, keyed by conversation id; several tasks can bind one conversation. */
+export function useBoundTasks(): ReadonlyMap<string, readonly ScheduledTaskEntity[]> {
   const { data, refetch } = useQuery('/agent-task-conversations')
   useDataChange('/agent-task-conversations', () => void refetch())
-  return useMemo(
-    () => new Map((data ?? []).flatMap((task) => (task.reuseSessionId ? [[task.reuseSessionId, task]] : []))),
-    [data]
-  )
+  return useMemo(() => {
+    const bound = new Map<string, ScheduledTaskEntity[]>()
+    for (const task of data ?? []) {
+      if (task.reuseSessionId) bound.set(task.reuseSessionId, [...(bound.get(task.reuseSessionId) ?? []), task])
+    }
+    return bound
+  }, [data])
 }
 
-/** The bound task of each conversation, keyed by conversation id. */
-export function useTaskConversations(): ReadonlyMap<string, TaskConversation> {
+/** The bound tasks of each conversation with their runs in progress, keyed by conversation id. */
+export function useTaskConversations(): ReadonlyMap<string, readonly TaskConversation[]> {
   const boundTasks = useBoundTasks()
   const attention = useTaskRunAttention()
   return useMemo(() => {
     const runs = new Map<string, AgentTaskRunAttention['running'][number]>()
     for (const run of attention?.running ?? []) if (!runs.has(run.taskId)) runs.set(run.taskId, run)
-    return new Map([...boundTasks].map(([sessionId, task]) => [sessionId, { task, run: runs.get(task.id) }]))
+    return new Map(
+      [...boundTasks].map(([sessionId, tasks]) => [sessionId, tasks.map((task) => ({ task, run: runs.get(task.id) }))])
+    )
   }, [attention, boundTasks])
 }

@@ -59,8 +59,8 @@ interface SessionItemProps {
   sidebarPinned?: boolean
   session: AgentSessionEntity
   sessionMenuActions: SessionItemMenuActions
-  /** The scheduled task bound to this conversation, if any. */
-  taskConversation?: TaskConversation
+  /** The scheduled tasks bound to this conversation, if any. */
+  taskConversations?: readonly TaskConversation[]
 }
 
 export interface SessionItemMenuActions {
@@ -109,7 +109,7 @@ const SessionItem = ({
   session,
   sessionMenuActions,
   shortcutHint,
-  taskConversation
+  taskConversations
 }: SessionItemProps) => {
   const { t } = useTranslation()
   const rightPanelState = useOptionalRightPanelState()
@@ -175,7 +175,7 @@ const SessionItem = ({
           : null
   // A bound task's status keeps the row end while the conversation is merely unread; it shows the unread dot.
   const showTaskStatus =
-    !shortcutHint && !!taskConversation && (conversationRowStatus === null || conversationRowStatus === 'done')
+    !shortcutHint && !!taskConversations?.length && (conversationRowStatus === null || conversationRowStatus === 'done')
   const showStreamIndicator =
     !shortcutHint && !showTaskStatus && conversationRowStatus !== null && conversationRowStatus !== 'approval'
   const showPinAction = !rowState.renaming && !!onTogglePin
@@ -403,8 +403,8 @@ const SessionItem = ({
         />
       )}
 
-      {!rowState.renaming && showTaskStatus && taskConversation && (
-        <TaskConversationStatus binding={taskConversation} unread={conversationRowStatus === 'done'} />
+      {!rowState.renaming && showTaskStatus && taskConversations && (
+        <TaskConversationStatus bindings={taskConversations} unread={conversationRowStatus === 'done'} />
       )}
 
       {!rowState.renaming && shortcutHint && (
