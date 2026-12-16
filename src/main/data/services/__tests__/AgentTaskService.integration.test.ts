@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { agentHandlers } from '@data/api/handlers/agents'
 import { agentTable } from '@data/db/schemas/agent'
 import { agentSessionTable } from '@data/db/schemas/agentSession'
+import { agentTaskConversationTable } from '@data/db/schemas/agentTaskConversation'
 import { agentTaskRunTable } from '@data/db/schemas/agentTaskRun'
 import { agentWorkspaceTable } from '@data/db/schemas/agentWorkspace'
 import { jobScheduleTable, jobTable } from '@data/db/schemas/job'
@@ -97,9 +98,7 @@ describe('AgentTaskService active-Agent read contract', () => {
           agentId: 'owner',
           workspaceId: 'ws',
           name: 'c',
-          orderKey: 'a0',
-          taskId: bound,
-          isTaskReuseTarget: true
+          orderKey: 'a0'
         },
         {
           id: 'old',
@@ -107,10 +106,15 @@ describe('AgentTaskService active-Agent read contract', () => {
           agentId: 'owner',
           workspaceId: 'ws',
           name: 'o',
-          orderKey: 'a1',
-          taskId: reuseOff,
-          isTaskReuseTarget: true
+          orderKey: 'a1'
         }
+      ])
+      .run()
+    dbh.db
+      .insert(agentTaskConversationTable)
+      .values([
+        { taskId: bound, sessionId: 'conv', isBound: true, createdAt: 1, updatedAt: 1 },
+        { taskId: reuseOff, sessionId: 'old', isBound: true, createdAt: 1, updatedAt: 1 }
       ])
       .run()
 
