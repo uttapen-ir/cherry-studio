@@ -304,8 +304,8 @@ export class AgentSessionService {
     const effects = agentSessionReadModelEffects(sessionIds, kind)
     if (effects.length === 0) return
     if (kind === 'membership') effects.push({ endpoint: '/agent-workspaces', kind: 'membership' })
-    // A run links its report's conversation only while it is not archived.
-    if (kind === 'membership' && this.receivedRunReports(sessionIds)) {
+    // A run links its report's conversation, or an earlier version's run conversation, only while it is not archived.
+    if (kind === 'membership' && this.linkedToRuns(sessionIds)) {
       effects.push(
         { endpoint: '/agent-task-runs', kind: 'projection' },
         { endpoint: '/agents/:agentId/tasks/:taskId/logs', kind: 'projection' }
@@ -321,14 +321,16 @@ export class AgentSessionService {
     notifyDataApiDataChange(effects)
   }
 
-  private receivedRunReports(sessionIds: readonly string[]): boolean {
+  private linkedToRuns(sessionIds: readonly string[]): boolean {
     const db = application.get('DbService').getDb()
     return chunk([...sessionIds], SQLITE_INARRAY_CHUNK).some(
       (idChunk) =>
         db
           .select({ id: agentTaskRunTable.id })
           .from(agentTaskRunTable)
-          .where(inArray(agentTaskRunTable.reportSessionId, idChunk))
+          .where(
+            or(inArray(agentTaskRunTable.reportSessionId, idChunk), inArray(agentTaskRunTable.runSessionId, idChunk))
+          )
           .limit(1)
           .get() !== undefined
     )

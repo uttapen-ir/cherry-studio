@@ -26,9 +26,10 @@ import {
   type SQL,
   sql
 } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/sqlite-core'
 
 import { application } from '@application'
-import { agentSessionTable } from '@data/db/schemas/agentSession'
+import { type AgentSessionType, agentSessionTable } from '@data/db/schemas/agentSession'
 import {
   AGENT_TASK_RUN_CONTEXT_SOURCES,
   AGENT_TASK_RUN_FRESH_REASONS,
@@ -91,6 +92,11 @@ export type AgentTaskRunRecord = AgentTaskRunRow & {
   cancelRequestedAt: number | null
   /** Whether the conversation the report reached can be opened; an archived one cannot. */
   reportSessionOpen: boolean
+  /**
+   * What `runSessionId` points to: the run's own background session, or, for a run from before
+   * background sessions, the conversation it ran in while that is not archived.
+   */
+  runSessionKind: 'background' | 'conversation' | null
 }
 
 export type AgentTaskRunListOptions = {
@@ -243,15 +249,25 @@ function toRunRecord(row: {
   cancelRequested: boolean | null
   cancelRequestedAt: number | null
   openReportSessionId: string | null
+  runSessionType: AgentSessionType | null
+  runSessionDeletedAt: number | null
 }): AgentTaskRunRecord {
   const pending = isActiveAgentTaskRunStatus(row.run.status) && row.cancelRequested === true
   return {
     ...row.run,
     cancelRequested: pending,
     cancelRequestedAt: pending ? row.cancelRequestedAt : null,
-    reportSessionOpen: row.openReportSessionId !== null
+    reportSessionOpen: row.openReportSessionId !== null,
+    runSessionKind:
+      row.runSessionType === 'background'
+        ? 'background'
+        : row.runSessionType === 'conversation' && row.runSessionDeletedAt === null
+          ? 'conversation'
+          : null
   }
 }
+
+const runSession = alias(agentSessionTable, 'run_session')
 
 /** Joins the conversation a run's report reached while it is not archived. */
 const openReportSession = and(
@@ -612,6 +628,8 @@ export class AgentTaskRunService {
         cancelRequested: jobTable.cancelRequested,
         cancelRequestedAt: jobTable.cancelRequestedAt,
         openReportSessionId: agentSessionTable.id,
+        runSessionType: runSession.type,
+        runSessionDeletedAt: runSession.deletedAt,
         taskName: jobScheduleTable.name,
         unread: sql<number>`${unreadReport()}`
       })
@@ -619,6 +637,7 @@ export class AgentTaskRunService {
       .innerJoin(jobScheduleTable, eq(jobScheduleTable.id, agentTaskRunTable.taskId))
       .leftJoin(jobTable, eq(jobTable.id, agentTaskRunTable.jobId))
       .leftJoin(agentSessionTable, openReportSession)
+      .leftJoin(runSession, eq(runSession.id, agentTaskRunTable.runSessionId))
       .where(where)
       .orderBy(desc(agentTaskRunTable.scheduledAt), desc(agentTaskRunTable.id))
       .limit(options.limit)
@@ -699,11 +718,14 @@ export class AgentTaskRunService {
         run: agentTaskRunTable,
         cancelRequested: jobTable.cancelRequested,
         cancelRequestedAt: jobTable.cancelRequestedAt,
-        openReportSessionId: agentSessionTable.id
+        openReportSessionId: agentSessionTable.id,
+        runSessionType: runSession.type,
+        runSessionDeletedAt: runSession.deletedAt
       })
       .from(agentTaskRunTable)
       .leftJoin(jobTable, eq(jobTable.id, agentTaskRunTable.jobId))
       .leftJoin(agentSessionTable, openReportSession)
+      .leftJoin(runSession, eq(runSession.id, agentTaskRunTable.runSessionId))
   }
 
   /** Records with a live run session. Only background sessions count, so no conversation is ever a run's to delete. */

@@ -608,7 +608,9 @@ export class AgentTaskService {
   /** The reply texts and tool calls of a run's retained session, oldest first. */
   getRunProcess(runId: string): AgentTaskRunProcess {
     const run = agentTaskRunService.getById(runId)
-    if (!run?.runSessionId) throw DataApiErrorFactory.notFound('Task run session', runId)
+    if (!run?.runSessionId || run.runSessionKind !== 'background') {
+      throw DataApiErrorFactory.notFound('Task run session', runId)
+    }
     const messages: AgentSessionMessageEntity[] = []
     let cursor: string | undefined
     // Pages run newest first. A forked run session opens with its conversation's history, which
@@ -770,7 +772,8 @@ export class AgentTaskService {
     return {
       id: run.id,
       scheduleId: run.taskId,
-      sessionId: run.runSessionId,
+      // Only a background run session has a process to show and a retention date.
+      sessionId: run.runSessionKind === 'background' ? run.runSessionId : null,
       // A missed record has no start; it is placed when the miss was detected, not at the last run before it.
       startedAt: timestampToISO(run.startedAt ?? run.scheduledAt),
       durationMs,
@@ -781,8 +784,13 @@ export class AgentTaskService {
       result: run.summary ?? (status === 'skipped' || status === 'coalesced' ? run.reason : null),
       error: settledWithoutResult ? run.reason : null,
       report: run.report,
-      // An archived conversation cannot be opened from the run until it is restored.
-      reportSessionId: run.reportSessionOpen ? run.reportSessionId : null,
+      // An archived conversation cannot be opened from the run until it is restored. A run from
+      // before background sessions ran in a conversation, which holds its result.
+      reportSessionId: run.reportSessionOpen
+        ? run.reportSessionId
+        : run.runSessionKind === 'conversation'
+          ? run.runSessionId
+          : null,
       reportMessageId: run.reportMessageId
     }
   }
